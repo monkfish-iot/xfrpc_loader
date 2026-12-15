@@ -27,6 +27,7 @@
 typedef struct {
 	char	board[64];		/* /tmp/sysinfo/board_name */
 	char	model[64];		/* /tmp/sysinfo/model */
+	char	fw_version[32];		/* /etc/openwrt_release DISTRIB_RELEASE（固件版本号） */
 	char	hostname[64];		/* /proc/sys/kernel/hostname */
 	char	ip[64];			/* local_if 的 IPv4 */
 	char	mac[32];		/* local_if 接口 MAC，去冒号小写（用于上报/section/subdomain） */
@@ -46,5 +47,8 @@ int device_info_collect(device_info_t *dev, const char *local_if);
 
 /* 获取指定接口的 IPv4 地址，取不到时 out 为空串 */
 void get_if_ip(const char *ifname, char *out, size_t sz);
+
+/* 读取固件版本号（/etc/openwrt_release 的 DISTRIB_RELEASE），失败时 out 为空串 */
+void device_get_fw_version(char *out, size_t sz);
 
 #endif /* XFRPC_LOADER_DEVICE_INFO_H */

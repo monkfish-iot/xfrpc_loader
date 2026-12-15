@@ -27,6 +27,7 @@ typedef struct {
 	unsigned long	net_rx_bytes;		/* bytes */
 	unsigned long	net_tx_bytes;		/* bytes */
 	char		ip[64];			/* local_if 的 IPv4 */
+	char		fw_version[32];	/* 固件版本号（/etc/openwrt_release） */
 } system_status_t;
 
 /*

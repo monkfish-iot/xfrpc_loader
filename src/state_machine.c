@@ -16,6 +16,7 @@
  */
 #include "instance.h"
 #include "http_client.h"
+#include "config_worker.h"
 #include "xfrpc_manager.h"
 #include "system_status.h"
 #include "protocol.h"
@@ -520,6 +521,11 @@ static void running_enter(inst_t *inst)
 	struct timeval tv = { inst->cfg.status_interval, 0 };
 	event_add(inst->status_timer, &tv);
 
+	/* 配置任务通道：独立 worker，不阻塞 status/join/auth */
+	if (inst->cfg.config_manage_enabled &&
+	    config_worker_start(inst) < 0)
+		log_err("config worker start failed, continuing without it");
+
 	log_info("session running, status interval=%ds",
 		 inst->cfg.status_interval);
 }
@@ -530,6 +536,9 @@ static void running_exit(inst_t *inst)
 
 	event_del(inst->status_timer);
 	event_del(inst->xfrpc_restart_timer);	/* 取消待处理的重启 */
+
+	/* 先停配置 worker：之后 session 失效，避免其继续使用会话 */
+	config_worker_stop(inst);
 
 	/* 停止 xfrpc：先标记 pid=-1，让 SIGCHLD 回调忽略此退出 */
 	pid = inst->xfrpc_pid;
@@ -558,6 +567,10 @@ static void running_event(inst_t *inst, sm_event_t ev, void *data)
 		break;
 	case EV_XFRPC_EXITED:
 		xfrpc_handle_exit(inst, (int)(intptr_t)data);
+		break;
+	case EV_CONFIG_AUTH_FAIL:
+		log_warn("config channel auth failed, rejoin");
+		sm_transition(inst, ST_REJOIN);
 		break;
 	case EV_SIGTERM:
 		sm_transition(inst, ST_TERM);

@@ -63,28 +63,7 @@ int xfrpc_generate_ini(const session_info_t *sess, const device_info_t *dev)
 
 	fclose(f);
 
-	/* 排障：回读并逐行打印实际写入的 ini，核对 xfrpc 真正拿到的配置
-	 * （token 是否存在、有无多余/缺失字段）。 */
-	{
-		FILE *rf = fopen(XFRPC_INI_PATH, "r");
-		if (rf) {
-			char line[256];
-			log_info("--- %s begin ---", XFRPC_INI_PATH);
-			while (fgets(line, sizeof(line), rf)) {
-				size_t l = strlen(line);
-				while (l > 0 && (line[l - 1] == '\n' || line[l - 1] == '\r'))
-					line[--l] = '\0';
-				log_info("ini| %s", line);
-			}
-			log_info("--- %s end ---", XFRPC_INI_PATH);
-			fclose(rf);
-		} else {
-			log_warn("cannot reopen %s for dump: %s",
-				 XFRPC_INI_PATH, strerror(errno));
-		}
-	}
-
-	log_info("generated %s: xfrpc=%s:%d user=%s subdomain=%s token=%s",
+	log_info("generated %s: xfrpc=%s:%d user=%s subdomain=%s token=%.4s***",
 		 XFRPC_INI_PATH,
 		 sess->xfrpc_server_addr, sess->xfrpc_server_port,
 		 dev->device_id, sess->session_id,

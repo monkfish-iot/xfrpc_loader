@@ -43,9 +43,13 @@
 | **隧道/直连双模式** | 服务端通过 join 响应下发 `frpc_mode`：`1`（缺省）启动 xfrpc 走隧道；`0` 不启动 xfrpc，仅 status 保活，可用 `http://<local_if_IP>:8765` 直连 LuCI |
 | **集中用户鉴权** | 内嵌 auth server（127.0.0.1:8888），配合 nginx `auth_request` 与 `monkfish-server` 提供统一 Web 登录鉴权 |
 | **安全密码轮换** | 可选在每次登录成功后轮换本机 LuCI root 密码，RSA 加密落盘 |
-| **控制通道** | 通过 Unix 套接字（`webauthd-control/v1`）向 `webauthd` 下发期望状态（Portal 地址、RADIUS 参数、租户 ID），generation/租约机制 + ACK 确认 |
+| **控制通道** | 通过 Unix 套接字（`webauthd-control/v1`）向 `webauthd` 下发期望状态（Portal 地址/端口、RADIUS 参数、租户 ID），generation/租约机制 + ACK 确认 |
 | **时间同步** | join/status 响应中服务器下发电时钟与时区 |
 | **轻量依赖** | 运行时只需 libevent2 / libcurl / json-c / OpenSSL，不依赖 libuci/libyaml |
+
+> **Portal 参数来源**：join 响应 `body.portal.url/port` 优先；云端未下发时控制面按
+> `http://<xfrpc_server_addr>:9091` 拼接；控制面不可用（xfrpc_loader 未运行或租约过期）
+> 时，webauthd 回退本地 UCI `webauthd.portal` 基线。Portal 修改后需重新 join 生效。
 
 ## 系统构成
 

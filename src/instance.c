@@ -15,6 +15,7 @@
  * limitations under the License.
  */
 #include "instance.h"
+#include "config_worker.h"
 #include "log.h"
 
 #include <stdio.h>
@@ -134,6 +135,53 @@ static void on_sigchld_cb(evutil_socket_t fd, short what, void *arg)
 	}
 }
 
+/* ---- 配置 worker 唤醒管道（worker → 主循环 rejoin） ---- */
+
+static void on_config_wake_cb(evutil_socket_t fd, short what, void *arg)
+{
+	inst_t *inst = arg;
+	char drain[16];
+
+	(void)what;
+	while (read(fd, drain, sizeof(drain)) > 0)
+		;
+
+	if (inst->config_rejoin_requested) {
+		inst->config_rejoin_requested = 0;
+		log_warn("config worker requested rejoin");
+		sm_dispatch(inst, EV_CONFIG_AUTH_FAIL, NULL);
+	}
+}
+
+static int install_config_wake(inst_t *inst)
+{
+	int p[2];
+
+	if (pipe(p) < 0) {
+		log_err("config wake pipe failed: %s", strerror(errno));
+		return -1;
+	}
+	fcntl(p[0], F_SETFL, O_NONBLOCK);
+	fcntl(p[1], F_SETFL, O_NONBLOCK);
+	fcntl(p[0], F_SETFD, FD_CLOEXEC);
+	fcntl(p[1], F_SETFD, FD_CLOEXEC);
+
+	inst->config_wake_pipe[0] = p[0];
+	inst->config_wake_pipe[1] = p[1];
+	inst->ev_config_wake = event_new(inst->base, p[0],
+					 EV_READ | EV_PERSIST,
+					 on_config_wake_cb, inst);
+	if (!inst->ev_config_wake) {
+		log_err("event_new(config_wake) failed");
+		close(p[0]);
+		close(p[1]);
+		inst->config_wake_pipe[0] = inst->config_wake_pipe[1] = -1;
+		return -1;
+	}
+	event_add(inst->ev_config_wake, NULL);
+	return 0;
+}
+
 /* ---- PID 文件锁 ---- */
 
 static int lock_and_write_pidfile(inst_t *inst)
@@ -196,7 +244,11 @@ int inst_init(inst_t *inst, int argc, char **argv)
 	inst->pid_fd = -1;
 	inst->xfrpc_pid = -1;
 	inst->sig_pipe[0] = inst->sig_pipe[1] = -1;	/* fd 0 是 stdin，必须显式置 -1 */
+	inst->config_wake_pipe[0] = inst->config_wake_pipe[1] = -1;
 	inst->progname = argv[0];
+
+	(void)pthread_mutex_init(&inst->config_mutex, NULL);
+	(void)pthread_cond_init(&inst->config_cond, NULL);
 
 	/* 随机种子：用于 join 重试退避的抖动 */
 	srand((unsigned)time(NULL) ^ (unsigned)getpid());
@@ -238,6 +290,12 @@ int inst_init(inst_t *inst, int argc, char **argv)
 	/* 6. 初始化状态机（注册回调表，创建定时器，初始化 auth 上下文） */
 	sm_init(inst);
 
+	/* 6.0 配置 worker 唤醒管道 */
+	if (install_config_wake(inst) < 0) {
+		inst_cleanup(inst);
+		return -1;
+	}
+
 	/* 6.1 启动 webauthd 控制通道。失败仅告警：
 	 *     webauthd 会按本地基线运行，不影响 xfrpc_loader 主流程。 */
 	if (control_server_start(&inst->control, inst->base, inst) < 0)
@@ -263,8 +321,25 @@ int inst_init(inst_t *inst, int argc, char **argv)
 
 void inst_cleanup(inst_t *inst)
 {
+	/* 先停止配置 worker，避免其继续使用会话/base 资源 */
+	config_worker_stop(inst);
+
 	/* 先停止控制面监听，避免 event_base 释放后仍有回调 */
 	control_server_stop(&inst->control);
+
+	if (inst->ev_config_wake) {
+		event_del(inst->ev_config_wake);
+		event_free(inst->ev_config_wake);
+		inst->ev_config_wake = NULL;
+	}
+	if (inst->config_wake_pipe[0] >= 0) {
+		close(inst->config_wake_pipe[0]);
+		inst->config_wake_pipe[0] = -1;
+	}
+	if (inst->config_wake_pipe[1] >= 0) {
+		close(inst->config_wake_pipe[1]);
+		inst->config_wake_pipe[1] = -1;
+	}
 
 	/* 释放定时器 */
 	if (inst->status_timer) {
@@ -321,6 +396,9 @@ void inst_cleanup(inst_t *inst)
 
 	/* libcurl 清理 */
 	curl_global_cleanup();
+
+	pthread_cond_destroy(&inst->config_cond);
+	pthread_mutex_destroy(&inst->config_mutex);
 
 	/* 日志清理 */
 	log_info("exited");

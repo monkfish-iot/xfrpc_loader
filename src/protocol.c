@@ -32,6 +32,28 @@ static void jstr_add(struct json_object *root, const char *key, const char *val)
 		json_object_new_string(val ? val : ""));
 }
 
+/*
+ * 上报 agent 版本与配置任务能力位。
+ * 未启用配置管理时只报版本，不上报 agent_caps（server 不派发任务）。
+ */
+static void add_agent_info(struct json_object *root, int config_manage_enabled)
+{
+	struct json_object *caps;
+
+	jstr_add(root, "agent_version", AGENT_VERSION);
+	if (!config_manage_enabled)
+		return;
+
+	caps = json_object_new_array();
+	json_object_array_add(caps,
+		json_object_new_string("config_job_v1"));
+	json_object_array_add(caps,
+		json_object_new_string("uci_exec_v1"));
+	json_object_array_add(caps,
+		json_object_new_string("config_readback_v1"));
+	json_object_object_add(root, "agent_caps", caps);
+}
+
 int protocol_sha256_hex(const char *in, char *out_hex)
 {
 	EVP_MD_CTX *ctx;
@@ -191,7 +213,8 @@ int protocol_canon_auth_resp(const char *session_id, long ts, int code,
 /* ---- 请求构造 ---- */
 
 char *protocol_build_join_request(const device_info_t *dev,
-				  const join_auth_t *auth)
+				  const join_auth_t *auth,
+				  int config_manage_enabled)
 {
 	struct json_object *root;
 	const char *s;
@@ -207,11 +230,13 @@ char *protocol_build_join_request(const device_info_t *dev,
 	jstr_add(root, "device_id", dev->device_id[0] ? dev->device_id : "");
 	jstr_add(root, "board", dev->board[0] ? dev->board : "");
 	jstr_add(root, "model", dev->model[0] ? dev->model : "");
+	jstr_add(root, "fw_version", dev->fw_version);
 	jstr_add(root, "hostname", dev->hostname[0] ? dev->hostname : "");
 	jstr_add(root, "ip", dev->ip[0] ? dev->ip : "");
 	jstr_add(root, "mac", dev->mac[0] ? dev->mac : "");
 	jstr_add(root, "local_if", dev->local_if);
 	jstr_add(root, "pub_key", dev->pubkey);
+	add_agent_info(root, config_manage_enabled);
 
 	/* 双向认证材料（方案 D 公钥钉扎）：
 	 * 设备公钥已随 pub_key 字段上报供服务器钉扎/验签，
@@ -233,7 +258,8 @@ char *protocol_build_join_request(const device_info_t *dev,
 
 char *protocol_build_status_request(const system_status_t *st,
 				    const char *session_id,
-				    long ts, const char *signature)
+				    long ts, const char *signature,
+				    int config_manage_enabled)
 {
 	struct json_object *root;
 	const char *s;
@@ -260,6 +286,8 @@ char *protocol_build_status_request(const system_status_t *st,
 		json_object_new_int64(st->net_tx_bytes));
 	json_object_object_add(root, "ip",
 		json_object_new_string(st->ip[0] ? st->ip : ""));
+	jstr_add(root, "fw_version", st->fw_version);
+	add_agent_info(root, config_manage_enabled);
 
 	/* 双向认证：时间戳 + 签名；证书链不重发，
 	 * 服务器按 join 时缓存的设备公钥验签。 */
@@ -384,7 +412,7 @@ int protocol_parse_join_response(const char *body, join_response_t *resp,
 
 	/* error_code == 0，提取 body */
 	if (json_object_object_get_ex(root, "body", &jdata)) {
-		struct json_object *jcakey, *jmode, *jv;
+		struct json_object *jcakey, *jmode, *jv, *jp;
 
 		/* 时钟/时区（不参与签名原文） */
 		time_fields_parse(jdata, &resp->time_info);
@@ -497,6 +525,23 @@ int protocol_parse_join_response(const char *body, join_response_t *resp,
 				  resp->radius_auth_secret[0] ? "***" : "",
 				  resp->radius_acct_secret[0] ? "***" : "",
 				  resp->tenant_org_id);
+		}
+
+		/* 云端 Portal 参数（body.portal，可选）：
+		 * 缺失时保持空/0，控制面沿用本地 webauthd.portal 基线。 */
+		if (json_object_object_get_ex(jdata, "portal", &jv) &&
+		    json_object_is_type(jv, json_type_object)) {
+			if (json_object_object_get_ex(jv, "url", &jp) &&
+			    json_object_is_type(jp, json_type_string)) {
+				snprintf(resp->portal_url,
+					 sizeof(resp->portal_url), "%s",
+					 json_object_get_string(jp));
+			}
+			if (json_object_object_get_ex(jv, "port", &jp))
+				resp->portal_port = json_object_get_int(jp);
+
+			log_debug("join response: portal url=%s port=%d",
+				  resp->portal_url, resp->portal_port);
 		}
 	}
 

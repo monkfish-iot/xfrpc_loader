@@ -40,6 +40,11 @@ typedef struct {
 	int	radius_auth_port;		/* 认证端口 */
 	int	radius_acct_port;		/* 记账端口 */
 	char	tenant_org_id[64];		/* 租户 ID（join 响应 body.radius 可选下发） */
+
+	/* 云端下发的 Portal 参数（join 响应 body.portal，可选）。
+	 * 未下发时 url 为空/port 为 0，控制面按 xfrpc 服务端地址 + 缺省 9091 拼装。 */
+	char	portal_url[1024];		/* 云端 Portal 地址 */
+	int	portal_port;			/* 云端 Portal 端口 */
 } session_info_t;
 
 /* 从加入响应设置会话信息 */

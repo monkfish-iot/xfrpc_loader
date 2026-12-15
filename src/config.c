@@ -52,6 +52,15 @@ static void set_default(xfrpc_config_t *cfg)
 	snprintf(cfg->auth_default_username, sizeof(cfg->auth_default_username),
 		 "%s", "root");
 	cfg->auth_default_password[0] = 0;	/* 默认空 */
+
+	/* 配置任务通道默认值 */
+	cfg->config_manage_enabled = 0;
+	cfg->config_poll_idle = 5;
+	cfg->config_poll_wait = 20;
+	cfg->config_apply_timeout = 30;
+	snprintf(cfg->config_job_cache_path,
+		 sizeof(cfg->config_job_cache_path),
+		 "%s", "/tmp/xfrpc_loader_jobs.json");
 }
 
 static void copy_str(char *dst, size_t sz, struct json_object *jv)
@@ -155,6 +164,28 @@ int config_load_json(xfrpc_config_t *cfg, const char *path)
 		}
 	}
 
+	/* config_manage 段（配置任务通道，默认关闭） */
+	{
+		struct json_object *jcm;
+
+		if (json_object_object_get_ex(root, "config_manage", &jcm)) {
+			if (json_object_object_get_ex(jcm, "enabled", &jv))
+				cfg->config_manage_enabled =
+					json_object_get_int(jv);
+			if (json_object_object_get_ex(jcm, "poll_idle", &jv))
+				cfg->config_poll_idle = json_object_get_int(jv);
+			if (json_object_object_get_ex(jcm, "poll_wait", &jv))
+				cfg->config_poll_wait = json_object_get_int(jv);
+			if (json_object_object_get_ex(jcm, "apply_timeout", &jv))
+				cfg->config_apply_timeout =
+					json_object_get_int(jv);
+			copy_str(cfg->config_job_cache_path,
+				 sizeof(cfg->config_job_cache_path),
+				 json_object_object_get_ex(jcm, "job_cache_path",
+							  &jv) ? jv : NULL);
+		}
+	}
+
 	json_object_put(root);
 
 	/* 校验 */
@@ -192,6 +223,20 @@ int config_load_json(xfrpc_config_t *cfg, const char *path)
 	}
 	if (cfg->auth_remote_port == 0)
 		cfg->auth_remote_port = cfg->server_port;
+
+	/* config_manage 取值范围 */
+	if (cfg->config_poll_idle <= 0)
+		cfg->config_poll_idle = 5;
+	if (cfg->config_poll_wait <= 0)
+		cfg->config_poll_wait = 20;
+	if (cfg->config_poll_wait > 25)
+		cfg->config_poll_wait = 25;
+	if (cfg->config_apply_timeout <= 0)
+		cfg->config_apply_timeout = 30;
+	if (!cfg->config_job_cache_path[0])
+		snprintf(cfg->config_job_cache_path,
+			 sizeof(cfg->config_job_cache_path),
+			 "%s", "/tmp/xfrpc_loader_jobs.json");
 
 	log_info("config loaded: server=%s://%s:%d, local_if=%s",
 		 protocol_str(cfg->protocol),

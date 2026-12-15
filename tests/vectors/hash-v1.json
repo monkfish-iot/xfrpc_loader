@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "name": "basic",
+      "uci_show": "wireless.radio0=wifi-device\nwireless.radio0.band='2g'\nwireless.radio0.channel='11'\nwireless.radio0.disabled='0'\nwireless.radio0.htmode='HT20'\nwireless.wifi_2g=wifi-iface\nwireless.wifi_2g.device='radio0'\nwireless.wifi_2g.encryption='psk2'\nwireless.wifi_2g.key='supersecret'\nwireless.wifi_2g.mode='ap'\nwireless.wifi_2g.network='lan'\nwireless.wifi_2g.ocv='0'\nwireless.wifi_2g.ssid='Office'\n",
+      "projected": "{\"radio0\":{\".name\":\"radio0\",\".type\":\"wifi-device\",\"band\":\"2g\",\"channel\":\"11\",\"disabled\":\"0\",\"htmode\":\"HT20\"},\"wifi_2g\":{\".name\":\"wifi_2g\",\".type\":\"wifi-iface\",\"device\":\"radio0\",\"encryption\":\"psk2\",\"key\":\"supersecret\",\"mode\":\"ap\",\"network\":\"lan\",\"ocv\":\"0\",\"ssid\":\"Office\"}}",
+      "sha256": "88df89e31b595829027ef130734cb343efc3f9d16953824f706b82bfda91069c"
+    },
+    {
+      "name": "html_chinese",
+      "uci_show": "wireless.wifi_5g=wifi-iface\nwireless.wifi_5g.key='topsecret'\nwireless.wifi_5g.ssid='办公室 \u003c5G\u003e \u0026 Guest'\n",
+      "projected": "{\"wifi_5g\":{\".name\":\"wifi_5g\",\".type\":\"wifi-iface\",\"key\":\"topsecret\",\"ssid\":\"办公室 \\u003c5G\\u003e \\u0026 Guest\"}}",
+      "sha256": "433c118d6054159e183dbd7e66db1eace0b4b76aa882edd9a81a8baf29af2c26"
+    },
+    {
+      "name": "filter_anonymous",
+      "uci_show": "wireless.@wifi-iface[0]=wifi-iface\nwireless.@wifi-iface[0].key='abcdefgh'\nwireless.@wifi-iface[0].ssid='anon'\nwireless.radio0=wifi-device\nwireless.radio0.channel='6'\nwireless.radio0.vendorfoo='ignored'\nwireless.wifi_x=wifi-iface\nwireless.wifi_x.key='abcdefgh'\nwireless.wifi_x.ssid='ok'\n",
+      "projected": "{\"radio0\":{\".name\":\"radio0\",\".type\":\"wifi-device\",\"channel\":\"6\"},\"wifi_x\":{\".name\":\"wifi_x\",\".type\":\"wifi-iface\",\"key\":\"abcdefgh\",\"ssid\":\"ok\"}}",
+      "sha256": "a25789f42f9db7a3b404fd8000a4ef61450a02c6404833e06f4f0843f04d822c"
+    },
+    {
+      "name": "special_chars",
+      "uci_show": "wireless.wifi_z=wifi-iface\nwireless.wifi_z.key='******'\nwireless.wifi_z.ssid='O'\\''Brien \"quoted\" \\ path\tTab\u0001\u2028\u2029'\n",
+      "projected": "{\"wifi_z\":{\".name\":\"wifi_z\",\".type\":\"wifi-iface\",\"key\":\"******\",\"ssid\":\"O'Brien \\\"quoted\\\" \\\\ path\\tTab\\u0001\\u2028\\u2029\"}}",
+      "sha256": "6f5c7df8890829c813266e0c3ab006f4653bc3d3349588005964aa5c8f79a6de"
+    },
+    {
+      "name": "sorting",
+      "uci_show": "wireless.aa=wifi-iface\nwireless.aa.key='******'\nwireless.aa.mode='ap'\nwireless.aa.ssid='A'\nwireless.zz=wifi-device\nwireless.zz.band='5g'\nwireless.zz.channel='auto'\nwireless.zz.txpower='10'\n",
+      "projected": "{\"aa\":{\".name\":\"aa\",\".type\":\"wifi-iface\",\"key\":\"******\",\"mode\":\"ap\",\"ssid\":\"A\"},\"zz\":{\".name\":\"zz\",\".type\":\"wifi-device\",\"band\":\"5g\",\"channel\":\"auto\",\"txpower\":\"10\"}}",
+      "sha256": "81ed4e59261d880f54b21396baaa0468bda53f9dbc572cea5ce548cdeeeeb75b"
+    },
+    {
+      "name": "empty",
+      "uci_show": "",
+      "projected": "{}",
+      "sha256": "bd159e78e30b6376d609b8b8bd7f7070ad35886da1823f1f31697a4acfb07ddc"
+    }
+  ],
+  "version": 1
+}

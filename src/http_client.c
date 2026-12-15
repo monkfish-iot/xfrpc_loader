@@ -15,6 +15,7 @@
  * limitations under the License.
  */
 #include "http_client.h"
+#include "config_job.h"
 #include "instance.h"		/* g_terminate_requested */
 #include "skey.h"
 #include "time_sync.h"
@@ -25,6 +26,7 @@
 #include <string.h>
 #include <errno.h>
 #include <stdlib.h>
+#include <ctype.h>
 #include <time.h>
 #include <arpa/inet.h>
 
@@ -75,7 +77,7 @@ static int xfer_abort_cb(void *clientp, curl_off_t dltotal, curl_off_t dlnow,
 	(void)dlnow;
 	(void)ultotal;
 	(void)ulnow;
-	return g_terminate_requested ? 1 : 0;
+	return (g_terminate_requested || g_config_worker_stop) ? 1 : 0;
 }
 
 /* ---- URL 构造 ---- */
@@ -97,17 +99,23 @@ static void build_server_url(const xfrpc_config_t *cfg, char *buf, size_t sz,
  * 同步 HTTP 请求。
  * body 非 NULL 时 POST JSON，为 NULL 时 GET。
  * insecure 非 0 时关闭服务器证书校验（仅用于时钟引导 /api/v1/time）。
+ * headers/nheaders 追加自定义请求头（可为 NULL/0）。
+ * http_code_out 输出最终 HTTP 状态码（可为 NULL）。
+ * allow_no_content 非 0 时 204 视为成功。
  * 返回 0 成功，-ETIMEDOUT 超时，-EINTR 终止信号中止，
  * -EACCES TLS 对端校验失败，-EIO 其他错误。
  */
 static int http_request(const char *url, const char *body, int insecure,
-			int timeout_sec, struct resp_buf *resp)
+			int timeout_sec, const char *const *headers,
+			int nheaders, long *http_code_out,
+			int allow_no_content, struct resp_buf *resp)
 {
 	CURL *curl;
 	CURLcode rc;
 	struct curl_slist *hdrs = NULL;
 	long http_code = 0;
 	int ret = 0;
+	int i;
 
 	curl = curl_easy_init();
 	if (!curl)
@@ -116,10 +124,13 @@ static int http_request(const char *url, const char *body, int insecure,
 	if (body) {
 		hdrs = curl_slist_append(NULL, "Content-Type: application/json");
 		curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body);
-		curl_easy_setopt(curl, CURLOPT_HTTPHEADER, hdrs);
 	} else {
 		curl_easy_setopt(curl, CURLOPT_HTTPGET, 1L);
 	}
+	for (i = 0; i < nheaders; i++)
+		hdrs = curl_slist_append(hdrs, headers[i]);
+	if (hdrs)
+		curl_easy_setopt(curl, CURLOPT_HTTPHEADER, hdrs);
 
 	curl_easy_setopt(curl, CURLOPT_URL, url);
 	curl_easy_setopt(curl, CURLOPT_TIMEOUT, (long)timeout_sec);
@@ -145,6 +156,9 @@ static int http_request(const char *url, const char *body, int insecure,
 	curl_slist_free_all(hdrs);
 	curl_easy_cleanup(curl);
 
+	if (http_code_out)
+		*http_code_out = http_code;
+
 	if (rc == CURLE_OPERATION_TIMEDOUT)
 		return -ETIMEDOUT;
 	if (rc == CURLE_ABORTED_BY_CALLBACK) {
@@ -167,6 +181,8 @@ static int http_request(const char *url, const char *body, int insecure,
 		return -EIO;
 	}
 	if (http_code < 200 || http_code >= 300) {
+		if (allow_no_content && http_code == 204)
+			return 0;
 		log_warn("http %s returned status %ld", url, http_code);
 		return -EIO;
 	}
@@ -177,7 +193,7 @@ static int http_request(const char *url, const char *body, int insecure,
 static int http_post(const char *url, const char *body, int timeout_sec,
 		     struct resp_buf *resp)
 {
-	return http_request(url, body, 0, timeout_sec, resp);
+	return http_request(url, body, 0, timeout_sec, NULL, 0, NULL, 0, resp);
 }
 
 /*
@@ -198,7 +214,7 @@ static int http_fetch_time_insecure(const xfrpc_config_t *cfg, int timeout_sec)
 	log_info("clock bootstrap: fetching server time from %s "
 		 "(TLS verify disabled)", url);
 
-	ret = http_request(url, NULL, 1, timeout_sec, &rbuf);
+	ret = http_request(url, NULL, 1, timeout_sec, NULL, 0, NULL, 0, &rbuf);
 	if (ret < 0) {
 		resp_buf_free(&rbuf);
 		return ret;
@@ -330,7 +346,8 @@ int http_join(const xfrpc_config_t *cfg, const device_info_t *dev,
 			log_err("join: failed to build mutual-auth materials");
 			return -EIO;
 		}
-		body = protocol_build_join_request(dev, &auth);
+		body = protocol_build_join_request(dev, &auth,
+						   cfg->config_manage_enabled);
 		if (!body) {
 			log_err("failed to build join request");
 			return -ENOMEM;
@@ -442,7 +459,8 @@ int http_status(const xfrpc_config_t *cfg, const session_info_t *sess,
 		return -EIO;
 	}
 	body = protocol_build_status_request(st, sess->session_id,
-					     ts, sig_req);
+					     ts, sig_req,
+					     cfg->config_manage_enabled);
 	if (!body) {
 		log_err("failed to build status request");
 		return -ENOMEM;
@@ -505,6 +523,133 @@ int http_status(const xfrpc_config_t *cfg, const session_info_t *sess,
 	/* 心跳成功：应用服务器下发的时钟/时区/NTP（不参与签名校验） */
 	time_sync_apply(cfg, &ti);
 
+	return 0;
+}
+
+/* ---- 配置任务通道（config-job-v1） ---- */
+
+/* RFC 3986 unreserved 之外的字节做百分号编码 */
+static void url_encode(const char *in, char *out, size_t out_sz)
+{
+	static const char hex[] = "0123456789ABCDEF";
+	size_t j = 0;
+
+	if (!out || out_sz == 0)
+		return;
+	for (; in && *in && j + 4 < out_sz; in++) {
+		unsigned char c = (unsigned char)*in;
+
+		if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+			out[j++] = (char)c;
+		} else {
+			out[j++] = '%';
+			out[j++] = hex[(c >> 4) & 0xF];
+			out[j++] = hex[c & 0xF];
+		}
+	}
+	out[j] = 0;
+}
+
+int http_agent_poll(const xfrpc_config_t *cfg, const session_info_t *sess,
+		    const char *device_id, int wait_s, long *http_code,
+		    char **body_out, int timeout_sec)
+{
+	char path[768], url[1024];
+	char canon[1024];
+	char nonce[SKEY_NONCE_B64_LEN] = { 0 };
+	char sig[SKEY_SIG_LEN] = { 0 };
+	char enc_dev[256], enc_sid[256];
+	char h_ts[32], h_nonce[SKEY_NONCE_B64_LEN + 16];
+	char h_sig[SKEY_SIG_LEN + 16];
+	const char *headers[3];
+	struct resp_buf rbuf = { 0 };
+	long ts;
+	int ret;
+
+	if (!cfg || !sess || !device_id || !http_code || !body_out)
+		return -EINVAL;
+	*http_code = 0;
+	*body_out = NULL;
+
+	if (!session_valid(sess)) {
+		log_warn("config poll: session invalid");
+		return -EACCES;
+	}
+
+	ts = (long)time(NULL);
+	if (skey_gen_nonce(nonce, sizeof(nonce)) < 0)
+		return -EIO;
+	if (config_job_canon_poll(device_id, sess->session_id, ts, nonce,
+				  canon, sizeof(canon)) < 0)
+		return -EIO;
+	if (skey_sign_data(canon, sig, sizeof(sig)) < 0) {
+		log_err("config poll: sign failed");
+		return -EIO;
+	}
+
+	url_encode(device_id, enc_dev, sizeof(enc_dev));
+	url_encode(sess->session_id, enc_sid, sizeof(enc_sid));
+	snprintf(path, sizeof(path),
+		 "/api/v1/agent/%s/config/jobs?session_id=%s&wait_s=%d",
+		 enc_dev, enc_sid, wait_s > 0 ? wait_s : 0);
+	build_server_url(cfg, url, sizeof(url), path);
+
+	snprintf(h_ts, sizeof(h_ts), "X-Ts: %ld", ts);
+	snprintf(h_nonce, sizeof(h_nonce), "X-Nonce: %s", nonce);
+	snprintf(h_sig, sizeof(h_sig), "X-Signature: %s", sig);
+	headers[0] = h_ts;
+	headers[1] = h_nonce;
+	headers[2] = h_sig;
+
+	ret = http_request(url, NULL, 0, timeout_sec, headers, 3,
+			   http_code, 1, &rbuf);
+	if (ret < 0) {
+		resp_buf_free(&rbuf);
+		return ret;
+	}
+	if (*http_code == 204) {
+		resp_buf_free(&rbuf);
+		return 0;
+	}
+	if (!rbuf.data || !rbuf.data[0]) {
+		resp_buf_free(&rbuf);
+		return -EIO;
+	}
+	*body_out = rbuf.data;	/* 所有权转移 */
+	return 0;
+}
+
+int http_agent_result(const xfrpc_config_t *cfg, const session_info_t *sess,
+		      const char *device_id, const char *job_uid,
+		      const char *body, char **body_out, int timeout_sec)
+{
+	char path[768], url[1024];
+	char enc_dev[256], enc_job[256];
+	struct resp_buf rbuf = { 0 };
+	long http_code = 0;
+	int ret;
+
+	if (!cfg || !sess || !device_id || !job_uid || !body || !body_out)
+		return -EINVAL;
+	*body_out = NULL;
+
+	url_encode(device_id, enc_dev, sizeof(enc_dev));
+	url_encode(job_uid, enc_job, sizeof(enc_job));
+	snprintf(path, sizeof(path),
+		 "/api/v1/agent/%s/config/jobs/%s/result",
+		 enc_dev, enc_job);
+	build_server_url(cfg, url, sizeof(url), path);
+
+	ret = http_request(url, body, 0, timeout_sec, NULL, 0,
+			   &http_code, 0, &rbuf);
+	if (ret < 0) {
+		resp_buf_free(&rbuf);
+		return ret;
+	}
+	if (rbuf.data && rbuf.data[0])
+		*body_out = rbuf.data;
+	else
+		resp_buf_free(&rbuf);
 	return 0;
 }
 

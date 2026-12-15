@@ -22,6 +22,7 @@
 
 #include <sys/types.h>
 #include <signal.h>		/* sig_atomic_t */
+#include <pthread.h>
 #include <event2/event.h>
 
 /*
@@ -33,6 +34,9 @@
  * 进度回调轮询到后立即中止传输，使进程在约 1 秒内响应 Ctrl+C。
  */
 extern volatile sig_atomic_t g_terminate_requested;
+
+/* 配置 worker 停止标志：置位后 worker 内 curl 立即中止（秒级 join） */
+extern volatile sig_atomic_t g_config_worker_stop;
 
 /*
  * 全局实例结构体（扁平化）
@@ -77,6 +81,16 @@ struct inst_t {
 
     /* ---- webauthd 控制面（webauthd-control/v1） ---- */
     control_server_ctx_t	control;
+
+    /* ---- 配置任务 worker（M2） ---- */
+    pthread_t		config_thread;
+    int			config_thread_started;
+    pthread_mutex_t	config_mutex;
+    pthread_cond_t	config_cond;
+    volatile int	config_stop;
+    volatile int	config_rejoin_requested;	/* worker → 主循环 rejoin */
+    int			config_wake_pipe[2];		/* [0]=读 [1]=写 */
+    struct event	*ev_config_wake;
 };
 
 /*

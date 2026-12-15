@@ -24,10 +24,10 @@
 # 以及 src/openwrt-xfrpc_loader/Makefile（Git 拉取版）。
 
 CC      ?= cc
-CFLAGS  ?= -O2 -g -Wall -Wextra
+CFLAGS  ?= -O2 -g -Wall -Wextra -pthread
 # 统一使用 libskey 静态库（skey 包 Build/InstallDev 提供 skey.h 与 libskey.a）；
 # 链接顺序：-lskey 必须位于 -lcrypto 之前（libskey 引用 OpenSSL 符号）
-LDLIBS  += -levent -lcurl -ljson-c -lskey -lcrypto
+LDLIBS  += -levent -lcurl -ljson-c -lskey -lcrypto -pthread
 
 TARGET  := xfrpc_loader
 SRCS    := $(wildcard *.c)

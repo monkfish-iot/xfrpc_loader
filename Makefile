@@ -17,16 +17,16 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=xfrpc_loader
-PKG_VERSION:=0.0.1
+PKG_VERSION:=0.2.0
 PKG_RELEASE:=1
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
 
-LOCAL_SKEY=1（默认）：从本地文件读取密钥，不依赖 libskey
+# LOCAL_SKEY=1（默认）：从本地文件读取密钥，不依赖 libskey
 #LOCAL_SKEY=0：使用 libskey 静态库
 # LOCAL_SKEY ?= 1
 
 # INSTALL_PASSWD_SH=1（默认）：安装 show_luci_passwd.sh（解密显示 LuCI 明文密码）
-INSTALL_PASSWD_SH=0：不安装
+# INSTALL_PASSWD_SH=0：不安装
 #INSTALL_PASSWD_SH ?= 1
 
 ifeq ($(LOCAL_SKEY),1)
@@ -53,7 +53,7 @@ define Build/Prepare
 	$(CP) ./src/* $(PKG_BUILD_DIR)/
 endef
 
-TARGET_CFLAGS += -Wall -Wextra
+TARGET_CFLAGS += -Wall -Wextra -pthread
 ifeq ($(LOCAL_SKEY),1)
     TARGET_CFLAGS += -DLOCAL_SKEY
 endif
@@ -62,7 +62,7 @@ define Build/Compile
 	$(TARGET_CC) $(TARGET_CPPFLAGS) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) \
 		-o $(PKG_BUILD_DIR)/xfrpc_loader \
 		$(PKG_BUILD_DIR)/*.c \
-		-levent -lcurl -ljson-c $(SKEY_LINK_LIBS)
+		-levent -lcurl -ljson-c $(SKEY_LINK_LIBS) -pthread
 endef
 
 define Package/xfrpc_loader/install

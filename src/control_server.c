@@ -156,16 +156,26 @@ static struct json_object *build_state_body(inst_t *inst)
 			       json_object_new_int(3));
 	{
 		char url[1100];
-		snprintf(url, sizeof(url), "http://%s:9091", host);
+		/* 云端 join 响应可下发 portal.url/port；未下发时沿用
+		 * 历史默认：xfrpc 服务端地址 + 9091。 */
+		int port = inst->session.portal_port > 0 ?
+			   inst->session.portal_port : 9091;
+
+		if (inst->session.portal_url[0])
+			snprintf(url, sizeof(url), "%s",
+				 inst->session.portal_url);
+		else
+			snprintf(url, sizeof(url), "http://%s:%d", host, port);
+
 		json_object_object_add(portal, "portal_url",
 				       json_object_new_string(url));
+		json_object_object_add(portal, "portal_port",
+				       json_object_new_int(port));
 	}
 	if (strlen(host) < 16) {
 		json_object_object_add(portal, "portal_server",
 				       json_object_new_string(host));
 	}
-	json_object_object_add(portal, "portal_port",
-			       json_object_new_int(9091));
 	json_object_object_add(root, "portal", portal);
 
 	/* 云端没下发 RADIUS 时只切 Portal，认证源保持 webauthd 本地基线 */

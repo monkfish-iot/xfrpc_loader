@@ -49,9 +49,14 @@ secure, and scalable on the management side.**
 | **Tunnel / direct dual mode** | The server assigns `frpc_mode` in the join response: `1` (default) starts xfrpc (tunnel mode); `0` skips xfrpc and keeps status keepalive only, exposing LuCI for direct access via `http://<local_if_IP>:8765`. |
 | **Centralized auth** | Embedded auth server (127.0.0.1:8888) works with nginx `auth_request` and `monkfish-server` for unified Web login auth. |
 | **Secure password rotation** | Optionally rotates the local LuCI root password after each login, stored RSA-encrypted on disk. |
-| **Control channel** | Unix socket (`webauthd-control/v1`) pushing desired state (Portal URL, RADIUS parameters, tenant ID) to `webauthd` with generation/lease-based ACK. |
+| **Control channel** | Unix socket (`webauthd-control/v1`) pushing desired state (Portal URL/port, RADIUS parameters, tenant ID) to `webauthd` with generation/lease-based ACK. |
 | **Time sync** | Server-pushed clock and timezone synchronization on join/status responses. |
 | **Lightweight deps** | Runtime needs only libevent2 / libcurl / json-c / OpenSSL; no libuci/libyaml. |
+
+> **Portal parameter source**: `body.portal.url/port` from the join response takes precedence;
+> when absent, the control plane falls back to `http://<xfrpc_server_addr>:9091`. If the control
+> plane is unavailable (loader not running or lease expired), `webauthd` reverts to the local
+> UCI `webauthd.portal` baseline. Portal changes take effect only after the next join.
 
 ## Architecture
 

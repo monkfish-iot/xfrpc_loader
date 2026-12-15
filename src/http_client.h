@@ -70,4 +70,28 @@ int http_status(const xfrpc_config_t *cfg, const session_info_t *sess,
  */
 int http_local_radius_update(const session_info_t *sess, int timeout_sec);
 
+/*
+ * 拉取配置任务（GET /api/v1/agent/{device_id}/config/jobs）。
+ * 每次调用生成新的 ts/nonce 并做设备签名；wait_s 为长轮询秒数。
+ *
+ * 成功返回 0：http_code=204 表示无任务（body_out==NULL）；
+ * http_code=200 时 body_out 返回 malloc 的响应 JSON，调用方 free。
+ * 返回值：
+ *   -EACCES — 本地会话无效
+ *   -ETIMEDOUT / -EINTR / -EIO — 传输或 HTTP 错误
+ */
+int http_agent_poll(const xfrpc_config_t *cfg, const session_info_t *sess,
+		    const char *device_id, int wait_s, long *http_code,
+		    char **body_out, int timeout_sec);
+
+/*
+ * 上报任务回执（POST /api/v1/agent/{device_id}/config/jobs/{job_uid}/result）。
+ * body 为已签名的回执 JSON；body_out 返回服务器响应（可为 NULL）。
+ * 返回 0 表示 HTTP 成功（业务错误码由调用方解析 body）；
+ * 其他负值为传输错误。
+ */
+int http_agent_result(const xfrpc_config_t *cfg, const session_info_t *sess,
+		      const char *device_id, const char *job_uid,
+		      const char *body, char **body_out, int timeout_sec);
+
 #endif /* XFRPC_LOADER_HTTP_CLIENT_H */

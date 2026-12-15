@@ -48,6 +48,11 @@ void session_set(session_info_t *s, const join_response_t *r)
 	s->radius_acct_port = r->radius_acct_port;
 	snprintf(s->tenant_org_id, sizeof(s->tenant_org_id), "%s",
 		 r->tenant_org_id);
+
+	/* 云端 Portal 参数（可选）：未下发时保持空/0 */
+	snprintf(s->portal_url, sizeof(s->portal_url), "%s",
+		 r->portal_url);
+	s->portal_port = r->portal_port;
 }
 
 void session_invalidate(session_info_t *s)

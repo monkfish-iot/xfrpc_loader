@@ -1,0 +1,128 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Monkfish
+#
+# 最小 fake uci：用于 xfrpc_loader config_exec 单测。
+# 存储：$UCI_CONFIG_DIR/<pkg>，每行 section=type 或 section.option='value'；
+# 暂存：$UCI_CONFIG_DIR/.changes，每行 pkg.section.option=value。
+# 故障注入：UCI_TEST_NO_APPLY / UCI_TEST_CONFIRM_FAIL / UCI_TEST_STAGED /
+#           UCI_TEST_APPLY_FAIL
+
+CFG=${UCI_CONFIG_DIR:-/etc/config}
+CH="$CFG/.changes"
+
+mkdir -p "$CFG" 2>/dev/null
+touch "$CH" 2>/dev/null
+
+apply_one() {
+	file=$1
+	tgt=$2
+	val=$3
+
+	if [ "$val" = "__DELETE__" ]; then
+		awk -v t="$tgt=" 'index($0, t) == 1 { next } { print }' \
+			"$file" > "$file.tmp"
+	else
+		awk -v t="$tgt=" -v v="$val" '
+			BEGIN { done = 0 }
+			index($0, t) == 1 { print t v; done = 1; next }
+			{ print }
+			END { if (!done) print t v }
+		' "$file" > "$file.tmp"
+	fi
+	mv "$file.tmp" "$file"
+}
+
+do_commit() {
+	pkg=$1
+	file="$CFG/$pkg"
+	[ -f "$file" ] || : > "$file"
+
+	while IFS= read -r line; do
+		case "$line" in
+		"$pkg".*) ;;
+		*) continue ;;
+		esac
+		target=${line%%=*}
+		val=${line#*=}
+		target=${target#"$pkg".}
+		apply_one "$file" "$target" "$val"
+	done < "$CH"
+
+	grep -v "^$pkg\." "$CH" > "$CH.tmp" 2>/dev/null
+	mv "$CH.tmp" "$CH"
+}
+
+cmd=$1
+shift
+
+case "$cmd" in
+show)
+	pkg=$1
+	if [ -n "$pkg" ]; then
+		files="$CFG/$pkg"
+	else
+		# 无参数：输出全部包，模拟真实 `uci show`
+		files=$(find "$CFG" -maxdepth 1 -type f ! -name '.changes' | sort)
+	fi
+	for file in $files; do
+		[ -f "$file" ] || continue
+		name=$(basename "$file")
+		while IFS= read -r line; do
+			case "$line" in
+			*=*) ;;
+			*) continue ;;
+			esac
+			target=${line%%=*}
+			val=${line#*=}
+			case "$target" in
+			*.*) echo "$name.$target='$val'" ;;
+			*)   echo "$name.$target=$val" ;;
+			esac
+		done < "$file"
+	done
+	;;
+changes)
+	pkg=$1
+	if [ "$UCI_TEST_STAGED" = "1" ]; then
+		echo "$pkg.radio0.channel='6'"
+		exit 0
+	fi
+	grep "^$pkg\." "$CH" 2>/dev/null | sed 's/=.*//'
+	;;
+set)
+	echo "$1" >> "$CH"
+	;;
+delete)
+	echo "$1=__DELETE__" >> "$CH"
+	;;
+commit)
+	do_commit "$1"
+	;;
+revert)
+	grep -v "^$1\." "$CH" > "$CH.tmp" 2>/dev/null
+	mv "$CH.tmp" "$CH"
+	;;
+apply)
+	if [ "$UCI_TEST_NO_APPLY" = "1" ]; then
+		echo "uci: Invalid argument" >&2
+		exit 1
+	fi
+	if [ "$UCI_TEST_APPLY_FAIL" = "1" ]; then
+		exit 1
+	fi
+	# apply+confirm 语义：apply 只应用/暂存，confirm 才落盘
+	;;
+confirm)
+	if [ "$UCI_TEST_CONFIRM_FAIL" = "1" ]; then
+		exit 1
+	fi
+	do_commit "$1"
+	;;
+*)
+	echo "uci: Invalid argument" >&2
+	exit 1
+	;;
+esac
+
+exit 0

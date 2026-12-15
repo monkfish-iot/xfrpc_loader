@@ -72,6 +72,9 @@ int system_status_collect(system_status_t *st, const char *local_if)
 		}
 	}
 
+	/* 固件版本号 */
+	device_get_fw_version(st->fw_version, sizeof(st->fw_version));
+
 	/* CPU 温度：/sys/class/thermal/thermal_zone0/temp (毫摄氏度) */
 	st->cpu_temp = read_ulong("/sys/class/thermal/thermal_zone0/temp")
 		       / 1000.0f;
@@ -100,8 +103,9 @@ int system_status_collect(system_status_t *st, const char *local_if)
 		get_if_ip(local_if, st->ip, sizeof(st->ip));
 	}
 
-	log_debug("status: up=%lus cpu=%.1f℃ mem=%lu/%luKB disk=%lu/%luKB rx=%lu tx=%lu ip=%s",
-		  st->uptime, st->cpu_temp, st->mem_free, st->mem_total,
+	log_debug("status: up=%lus fw=%s cpu=%.1f℃ mem=%lu/%luKB disk=%lu/%luKB rx=%lu tx=%lu ip=%s",
+		  st->uptime, st->fw_version, st->cpu_temp,
+		  st->mem_free, st->mem_total,
 		  st->disk_free, st->disk_total,
 		  st->net_rx_bytes, st->net_tx_bytes, st->ip);
 

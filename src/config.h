@@ -62,6 +62,13 @@ typedef struct {
 	int		auth_modify_local_password; /* 修改本机密码开关，默认 0(关) */
 	char		auth_default_username[64]; /* 默认用户名，默认 root */
 	char		auth_default_password[128]; /* 默认密码，默认空 */
+
+	/* 配置任务通道（M2，默认关闭） */
+	int		config_manage_enabled;	/* 总开关，默认 0 */
+	int		config_poll_idle;	/* 无任务轮询间隔(秒)，默认 5 */
+	int		config_poll_wait;	/* 长轮询等待(秒)，默认 20，上限 25 */
+	int		config_apply_timeout;	/* UCI apply 回滚窗口(秒)，默认 30 */
+	char		config_job_cache_path[128]; /* job 幂等缓存，默认 /tmp/... */
 } xfrpc_config_t;
 
 /*

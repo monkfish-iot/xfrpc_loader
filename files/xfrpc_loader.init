@@ -27,6 +27,7 @@ gen_json_config() {
 	local auth_remote_port auth_remote_path auth_remote_timeout
 	local auth_token_cache_ttl auth_token_retry_interval
 	local auth_modify_local_password auth_default_username auth_default_password
+	local cm_enabled cm_poll_idle cm_poll_wait cm_apply_timeout cm_job_cache_path
 
 	config_load xfrpc_loader
 	config_get name             main server_name      ''
@@ -54,6 +55,12 @@ gen_json_config() {
 	config_get auth_modify_local_password auth modify_local_password 0
 	config_get auth_default_username      auth default_username      root
 	config_get auth_default_password      auth default_password      ''
+
+	config_get cm_enabled        config_manage enabled       0
+	config_get cm_poll_idle      config_manage poll_idle     5
+	config_get cm_poll_wait      config_manage poll_wait     20
+	config_get cm_apply_timeout  config_manage apply_timeout 30
+	config_get cm_job_cache_path config_manage job_cache_path '/tmp/xfrpc_loader_jobs.json'
 
 	. /usr/share/libubox/jshn.sh
 	json_init
@@ -86,6 +93,13 @@ gen_json_config() {
 		json_add_int    modify_local_password "$auth_modify_local_password"
 		json_add_string default_username      "$auth_default_username"
 		json_add_string default_password      "$auth_default_password"
+	json_close_object
+	json_add_object "config_manage"
+		json_add_int    enabled       "$cm_enabled"
+		json_add_int    poll_idle     "$cm_poll_idle"
+		json_add_int    poll_wait     "$cm_poll_wait"
+		json_add_int    apply_timeout "$cm_apply_timeout"
+		json_add_string job_cache_path "$cm_job_cache_path"
 	json_close_object
 
 	json_dump > "$JSON_FILE"

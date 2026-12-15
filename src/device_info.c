@@ -153,6 +153,34 @@ static int find_fallback_iface(const char *configured, char *out, size_t sz)
 	return 0;
 }
 
+/* 固件版本号：/etc/openwrt_release 中 DISTRIB_RELEASE='x.y.z' 的值 */
+void device_get_fw_version(char *out, size_t sz)
+{
+	static const char key[] = "DISTRIB_RELEASE=";
+	FILE *f;
+	char line[256];
+
+	out[0] = 0;
+	f = fopen("/etc/openwrt_release", "r");
+	if (!f)
+		return;
+	while (fgets(line, sizeof(line), f)) {
+		char *p, *end;
+		if (strncmp(line, key, sizeof(key) - 1) != 0)
+			continue;
+		p = line + sizeof(key) - 1;
+		if (*p == '\'' || *p == '"')
+			p++;
+		end = p;
+		while (*end && *end != '\'' && *end != '"' &&
+		       *end != '\r' && *end != '\n')
+			end++;
+		snprintf(out, sz, "%.*s", (int)(end - p), p);
+		break;
+	}
+	fclose(f);
+}
+
 int device_info_collect(device_info_t *dev, const char *local_if)
 {
 	skey_info_t skey;
@@ -177,6 +205,9 @@ int device_info_collect(device_info_t *dev, const char *local_if)
 	if (read_file_line("/proc/sys/kernel/hostname", dev->hostname,
 			   sizeof(dev->hostname)) < 0)
 		dev->hostname[0] = 0;
+
+	/* 固件版本号 */
+	device_get_fw_version(dev->fw_version, sizeof(dev->fw_version));
 
 	/* MAC from local_if 接口（用于上报 / xfrpc.ini section/subdomain）。
 	 * 配置接口取不到 MAC 时（接口名写错/不存在）自动兜底到其它可用接口，
@@ -214,8 +245,8 @@ int device_info_collect(device_info_t *dev, const char *local_if)
 		 skey.mac);
 	snprintf(dev->pubkey, sizeof(dev->pubkey), "%s", skey.pubkey);
 
-	log_info("device: board=%s model=%s hostname=%s ip=%s mac=%s(%s) factory_mac=%s device_id=%s if=%s",
-		 dev->board, dev->model, dev->hostname,
+	log_info("device: board=%s model=%s fw_version=%s hostname=%s ip=%s mac=%s(%s) factory_mac=%s device_id=%s if=%s",
+		 dev->board, dev->model, dev->fw_version, dev->hostname,
 		 dev->ip, dev->mac, dev->local_if, dev->factory_mac,
 		 dev->device_id, dev->local_if);
 

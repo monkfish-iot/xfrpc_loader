@@ -15,10 +15,24 @@
  * limitations under the License.
  */
 #include "instance.h"
+#include "version.h"
+
+#include <stdio.h>
+#include <string.h>
 
 int main(int argc, char **argv)
 {
 	inst_t inst;
+	int i;
+
+	/* 版本查询：不初始化日志/PID/网络，便于固件验收脚本调用 */
+	for (i = 1; i < argc; i++) {
+		if (strcmp(argv[i], "-v") == 0 ||
+		    strcmp(argv[i], "--version") == 0) {
+			printf("%s\n", AGENT_VERSION);
+			return 0;
+		}
+	}
 
 	/* 初始化：解析命令行、日志、PID 锁、libcurl/libevent、状态机、信号事件 */
 	if (inst_init(&inst, argc, argv) < 0)

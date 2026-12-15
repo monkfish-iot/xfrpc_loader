@@ -50,6 +50,7 @@ typedef enum {
 	EV_STATUS_TIMEOUT,	/* 状态上报超时 */
 	EV_RETRY_EXPIRED,	/* 重试等待结束 */
 	EV_XFRPC_EXITED,	/* xfrpc 子进程退出 */
+	EV_CONFIG_AUTH_FAIL,	/* 配置通道会话/签名失效，需 rejoin */
 	EV_SIGTERM,		/* 收到退出信号 */
 	EV_MAX
 } sm_event_t;

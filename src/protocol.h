@@ -21,6 +21,9 @@
 
 #include "device_info.h"
 #include "system_status.h"
+#include "version.h"
+
+/* agent 版本与配置任务能力位（join/status 上报） */
 
 /*
  * 双向认证：设备加入请求的签名材料。
@@ -74,6 +77,14 @@ typedef struct {
 	int	radius_acct_port;		/* 记账端口 */
 	char	tenant_org_id[64];		/* 租户 ID（body.radius，可选） */
 
+	/*
+	 * 云端下发的 Portal 参数（body.portal，可选）。
+	 * url 为空时由控制面按 xfrpc 服务端地址 + port 拼装；
+	 * port <= 0 时控制面使用缺省 9091。
+	 */
+	char	portal_url[1024];		/* 云端 Portal 地址 */
+	int	portal_port;			/* 云端 Portal 端口 */
+
 	/* 服务器下发的时钟与时区（不参与签名原文） */
 	time_info_t time_info;
 } join_response_t;
@@ -81,10 +92,12 @@ typedef struct {
 /*
  * 构造加入请求 JSON body。
  * auth 非 NULL 时携带 nonce/ts/signature 双向认证字段。
+ * config_manage_enabled 非 0 时上报 agent_caps（配置任务能力位）。
  * 返回 malloc 分配的字符串，调用方负责 free。失败返回 NULL。
  */
 char *protocol_build_join_request(const device_info_t *dev,
-				  const join_auth_t *auth);
+				  const join_auth_t *auth,
+				  int config_manage_enabled);
 
 /*
  * 解析加入响应。
@@ -102,7 +115,8 @@ int protocol_parse_join_response(const char *body, join_response_t *resp,
  */
 char *protocol_build_status_request(const system_status_t *st,
 				    const char *session_id,
-				    long ts, const char *signature);
+				    long ts, const char *signature,
+				    int config_manage_enabled);
 
 /*
  * 解析状态响应。
